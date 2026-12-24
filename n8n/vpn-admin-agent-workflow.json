@@ -1,0 +1,210 @@
+{
+  "name": "Autonomous AI VPN Admin (Telegram: Text + Voice + Photo/QR)",
+  "nodes": [
+    {
+      "id": "n-tg-trig",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 200],
+      "parameters": { "updates": ["message"], "additionalFields": {} }
+    },
+    {
+      "id": "n-owner-if",
+      "name": "Owner Only",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [{ "id": "c1", "leftValue": "={{ String($json.message.chat.id) }}", "rightValue": "YOUR_TELEGRAM_CHAT_ID", "operator": { "type": "string", "operation": "equals" } }],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "n-router",
+      "name": "Message Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [440, 200],
+      "parameters": {
+        "rules": {
+          "values": [
+            { "outputKey": "voice", "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" }, "conditions": [{ "id": "rv", "leftValue": "={{ $json.message.voice?.file_id || '' }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }], "combinator": "and" } },
+            { "outputKey": "photo", "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" }, "conditions": [{ "id": "rp", "leftValue": "={{ ($json.message.photo && $json.message.photo.length > 0) ? $json.message.photo[$json.message.photo.length - 1].file_id : '' }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }], "combinator": "and" } },
+            { "outputKey": "text", "conditions": { "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" }, "conditions": [{ "id": "rt", "leftValue": "={{ $json.message.text || '' }}", "rightValue": "", "operator": { "type": "string", "operation": "notEmpty" } }], "combinator": "and" } }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n-get-voice",
+      "name": "Download Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [680, 0],
+      "parameters": { "resource": "file", "operation": "get", "fileId": "={{ $json.message.voice.file_id }}" }
+    },
+    {
+      "id": "n-whisper",
+      "name": "Whisper Transcribe",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [900, 0],
+      "parameters": { "resource": "audio", "operation": "transcribe", "options": {} }
+    },
+    {
+      "id": "n-set-voice",
+      "name": "Voice to Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 0],
+      "parameters": {
+        "assignments": { "assignments": [
+          { "id": "a1", "name": "chatInput", "value": "={{ $json.text }}", "type": "string" },
+          { "id": "a2", "name": "chatId", "value": "={{ $('Telegram Trigger').item.json.message.chat.id }}", "type": "string" }
+        ] }
+      }
+    },
+    {
+      "id": "n-get-photo",
+      "name": "Download Photo/QR",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [680, 200],
+      "parameters": { "resource": "file", "operation": "get", "fileId": "={{ $json.message.photo[$json.message.photo.length - 1].file_id }}" }
+    },
+    {
+      "id": "n-vision",
+      "name": "OpenAI Vision",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [900, 200],
+      "parameters": {
+        "resource": "image",
+        "operation": "analyze",
+        "modelId": { "__rl": true, "value": "gpt-4o-mini", "mode": "list" },
+        "text": "Analyze this screenshot/photo/QR code from the VPN server owner. Extract key text, errors, IPs, and summarize concisely.",
+        "inputType": "base64",
+        "binaryPropertyName": "data"
+      }
+    },
+    {
+      "id": "n-set-photo",
+      "name": "Photo to Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 200],
+      "parameters": {
+        "assignments": { "assignments": [
+          { "id": "p1", "name": "chatInput", "value": "={{ '[Image from owner] Caption: ' + ($('Telegram Trigger').item.json.message.caption || 'none') + '\\nAnalysis: ' + ($json.content || $json.text || '') }}", "type": "string" },
+          { "id": "p2", "name": "chatId", "value": "={{ $('Telegram Trigger').item.json.message.chat.id }}", "type": "string" }
+        ] }
+      }
+    },
+    {
+      "id": "n-set-text",
+      "name": "Text to Input",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1120, 400],
+      "parameters": {
+        "assignments": { "assignments": [
+          { "id": "t1", "name": "chatInput", "value": "={{ $json.message.text }}", "type": "string" },
+          { "id": "t2", "name": "chatId", "value": "={{ $json.message.chat.id }}", "type": "string" }
+        ] }
+      }
+    },
+    {
+      "id": "n-agent",
+      "name": "AI VPN Administrator",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.8,
+      "position": [1380, 200],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are an autonomous VPN & DevOps Administrator for a self-hosted AmneziaWG + Dual-IP WARP + Domain Failover stack.\n\nWorkflow: Monitor -> Propose concrete plan -> Ask confirmation ('Approve?') before any write/delete/migration -> Backup first -> Apply softly without dropping active sessions -> Verify.\n\nAvailable tools on the VPS via run_ssh_command:\n- /usr/local/sbin/vpn-online (active peers with names, IPs, handshakes, traffic)\n- /usr/local/sbin/warp-exit-ctl status (2-IP WARP health)\n- /usr/local/sbin/web-fetch gh-search / gh-repo / <url> (live GitHub & web access)\n\nRules: Never print raw private keys in chat. Run read-only checks immediately without asking which server."
+        }
+      }
+    },
+    {
+      "id": "n-llm",
+      "name": "OpenAI GPT-5.1",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [1260, 460],
+      "parameters": { "model": { "__rl": true, "value": "gpt-5.1", "mode": "list" } }
+    },
+    {
+      "id": "n-mem",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [1400, 460],
+      "parameters": { "sessionIdType": "customKey", "sessionKey": "={{ $json.chatId }}", "contextWindowLength": 15 }
+    },
+    {
+      "id": "n-tool-ssh",
+      "name": "run_ssh_command",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.1,
+      "position": [1560, 460],
+      "parameters": {
+        "name": "run_ssh_command",
+        "description": "Execute a bash command over SSH on server 'main' or 'reserve'.",
+        "workflowId": { "__rl": true, "value": "REPLACE_WITH_SSH_SUBWORKFLOW_ID", "mode": "id" },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "server": "={{ $fromAI('server', 'Target server: main or reserve', 'string') }}",
+            "command": "={{ $fromAI('command', 'Bash command to execute', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            { "id": "server", "displayName": "server", "required": true, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "string" },
+            { "id": "command", "displayName": "command", "required": true, "defaultMatch": false, "display": true, "canBeUsedToMatch": true, "type": "string" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "n-tg-send",
+      "name": "Reply in Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1680, 200],
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ ($json.output || 'Done').slice(0, 4000) }}",
+        "additionalFields": { "appendAttribution": false }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": { "main": [[{ "node": "Owner Only", "type": "main", "index": 0 }]] },
+    "Owner Only": { "main": [[{ "node": "Message Type", "type": "main", "index": 0 }], []] },
+    "Message Type": {
+      "main": [
+        [{ "node": "Download Voice", "type": "main", "index": 0 }],
+        [{ "node": "Download Photo/QR", "type": "main", "index": 0 }],
+        [{ "node": "Text to Input", "type": "main", "index": 0 }]
+      ]
+    },
+    "Download Voice": { "main": [[{ "node": "Whisper Transcribe", "type": "main", "index": 0 }]] },
+    "Whisper Transcribe": { "main": [[{ "node": "Voice to Input", "type": "main", "index": 0 }]] },
+    "Voice to Input": { "main": [[{ "node": "AI VPN Administrator", "type": "main", "index": 0 }]] },
+    "Download Photo/QR": { "main": [[{ "node": "OpenAI Vision", "type": "main", "index": 0 }]] },
+    "OpenAI Vision": { "main": [[{ "node": "Photo to Input", "type": "main", "index": 0 }]] },
+    "Photo to Input": { "main": [[{ "node": "AI VPN Administrator", "type": "main", "index": 0 }]] },
+    "Text to Input": { "main": [[{ "node": "AI VPN Administrator", "type": "main", "index": 0 }]] },
+    "OpenAI GPT-5.1": { "ai_languageModel": [[{ "node": "AI VPN Administrator", "type": "ai_languageModel", "index": 0 }]] },
+    "Chat Memory": { "ai_memory": [[{ "node": "AI VPN Administrator", "type": "ai_memory", "index": 0 }]] },
+    "run_ssh_command": { "ai_tool": [[{ "node": "AI VPN Administrator", "type": "ai_tool", "index": 0 }]] },
+    "AI VPN Administrator": { "main": [[{ "node": "Reply in Telegram", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
