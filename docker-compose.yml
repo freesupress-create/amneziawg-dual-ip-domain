@@ -1,0 +1,22 @@
+services:
+  awg-vpn:
+    image: amneziavpn/amneziawg-go:latest
+    container_name: awg-vpn
+    restart: always
+    privileged: true
+    ports:
+      - "42102:42102/udp"
+    volumes:
+      - ./awg:/opt/amnezia/awg
+      - /lib/modules:/lib/modules:ro
+    networks:
+      - awg-net
+
+networks:
+  awg-net:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: amn0
+    ipam:
+      config:
+        - subnet: 172.29.172.0/24
