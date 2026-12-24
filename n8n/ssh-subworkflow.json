@@ -1,0 +1,92 @@
+{
+  "name": "VPN Server: Run SSH Command (Template)",
+  "nodes": [
+    {
+      "id": "sub-trig",
+      "name": "Called by Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 200],
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            { "name": "server", "type": "string" },
+            { "name": "command", "type": "string" }
+          ]
+        }
+      }
+    },
+    {
+      "id": "sub-switch",
+      "name": "Choose Server",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [240, 200],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "outputKey": "main",
+              "conditions": {
+                "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [{ "id": "c1", "leftValue": "={{ String($json.server || '') }}", "rightValue": "main", "operator": { "type": "string", "operation": "contains" } }],
+                "combinator": "and"
+              }
+            },
+            {
+              "outputKey": "reserve",
+              "conditions": {
+                "options": { "caseSensitive": false, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [{ "id": "c2", "leftValue": "={{ String($json.server || '') }}", "rightValue": "reserve", "operator": { "type": "string", "operation": "contains" } }],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": { "fallbackOutput": "extra" }
+      }
+    },
+    {
+      "id": "sub-ssh-main",
+      "name": "SSH Main VPS",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [520, 60],
+      "parameters": { "authentication": "privateKey", "command": "={{ $json.command }}" }
+    },
+    {
+      "id": "sub-ssh-reserve",
+      "name": "SSH Reserve VPS",
+      "type": "n8n-nodes-base.ssh",
+      "typeVersion": 1,
+      "position": [520, 220],
+      "parameters": { "authentication": "privateKey", "command": "={{ $json.command }}" }
+    },
+    {
+      "id": "sub-err",
+      "name": "Unknown Server",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [520, 380],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "e1", "name": "stdout", "value": "", "type": "string" },
+            { "id": "e2", "name": "stderr", "value": "={{ 'ERROR: Unknown server ' + String($json.server) + '. Available: main, reserve.' }}", "type": "string" }
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Called by Agent": { "main": [[{ "node": "Choose Server", "type": "main", "index": 0 }]] },
+    "Choose Server": {
+      "main": [
+        [{ "node": "SSH Main VPS", "type": "main", "index": 0 }],
+        [{ "node": "SSH Reserve VPS", "type": "main", "index": 0 }],
+        [{ "node": "Unknown Server", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}
